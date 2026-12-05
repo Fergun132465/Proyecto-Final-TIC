@@ -1,0 +1,13 @@
+# Secretos, dependencias y salidas de compilación
+.env
+.env.*
+!.env.example
+**/node_modules/
+**/dist/
+**/build/
+**/target/
+**/.gradle/
+**/.idea/
+**/.vscode/
+.DS_Store
+Thumbs.db

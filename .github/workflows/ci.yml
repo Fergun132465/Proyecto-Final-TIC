@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-config:
+    name: Validar Docker Compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Validar sintaxis y configuración
+        run: docker compose --env-file .env.example -f infra/docker/docker-compose.yml config --quiet
+
+  frontend:
+    name: Compilar frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Instalar dependencias
+        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
+        working-directory: frontend
+        run: npm ci
+      - name: Compilar
+        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
+        working-directory: frontend
+        run: npm run build
+      - name: Indicar que el frontend aún no está inicializado
+        if: ${{ hashFiles('frontend/package.json') == '' || hashFiles('frontend/package-lock.json') == '' }}
+        run: echo "Se omitió el frontend porque aún no se ha creado package.json y package-lock.json."
+
+  backend:
+    name: Verificar backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Java
+        if: ${{ hashFiles('backend/pom.xml') != '' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Verificar con Maven
+        if: ${{ hashFiles('backend/pom.xml') != '' }}
+        working-directory: backend
+        run: mvn --batch-mode verify
+      - name: Indicar que el backend aún no está inicializado
+        if: ${{ hashFiles('backend/pom.xml') == '' }}
+        run: echo "Se omitió el backend porque aún no se ha creado pom.xml."
+
+  container-images:
+    name: Construir imágenes disponibles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Construir imagen del frontend
+        if: ${{ hashFiles('frontend/Dockerfile') != '' }}
+        run: docker build -f frontend/Dockerfile -t informaticrepair-frontend:ci frontend
+      - name: Construir imagen del backend
+        if: ${{ hashFiles('backend/Dockerfile') != '' }}
+        run: docker build -f backend/Dockerfile -t informaticrepair-backend:ci backend
+      - name: Indicar que aún no hay Dockerfiles de aplicaciones
+        if: ${{ hashFiles('frontend/Dockerfile', 'backend/Dockerfile') == '' }}
+        run: echo "La construcción de imágenes se activará al añadir los Dockerfiles de las aplicaciones."
