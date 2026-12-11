@@ -1,6 +1,5 @@
 package pe.informaticrepair.api.incident.service.impl;
 
-import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -8,6 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
  * instancias del backend haría falta un bus compartido (Redis, LISTEN/NOTIFY).
  */
 @Service
-public class IncidentStreamServiceImpl implements IncidentStreamService {
+public class IncidentStreamServiceImpl implements IncidentStreamService, SmartLifecycle {
     private static final Logger LOGGER = LoggerFactory.getLogger(IncidentStreamServiceImpl.class);
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
     private final JsonMapper json;
@@ -57,11 +57,31 @@ public class IncidentStreamServiceImpl implements IncidentStreamService {
         emitters.forEach(emitter -> send(emitter, SseEmitter.event().comment("ping")));
     }
 
-    /** Cierra los canales abiertos al apagar el servidor para que no retrasen la parada. */
-    @PreDestroy
-    void closeAll() {
+
+    // Ciclo de vida: con la fase más alta se detiene antes que Tomcat y cierra los canales abiertos;
+    // de lo contrario el servidor espera a que cada panel se desconecte y retrasa el apagado.
+    private volatile boolean running;
+
+    @Override
+    public void start() {
+        running = true;
+    }
+
+    @Override
+    public void stop() {
+        running = false;
         emitters.forEach(SseEmitter::complete);
         emitters.clear();
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public int getPhase() {
+        return Integer.MAX_VALUE;
     }
 
     private void send(SseEmitter emitter, SseEmitter.SseEventBuilder message) {
