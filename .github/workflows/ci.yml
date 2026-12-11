@@ -2,16 +2,32 @@ name: CI
 
 on:
   push:
+    branches:
+      - develop
+      - Develop
   pull_request:
+    branches:
+      - develop
+      - Develop
+      - main
   workflow_dispatch:
   workflow_call:
+    inputs:
+      validate_docker_build:
+        description: Construir imágenes Docker durante CI
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   frontend:
-    name: Compilar panel web
+    name: Validar panel web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +38,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - working-directory: frontend
         run: npm ci
+      - working-directory: frontend
+        run: npm run test --if-present
       - working-directory: frontend
         run: npm run build
 
@@ -58,7 +76,7 @@ jobs:
         run: mvn --batch-mode verify
 
   containers:
-    name: Validar Compose, n8n y las imágenes
+    name: Validar Compose, n8n y Dockerfiles
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,5 +88,9 @@ jobs:
           -v "$PWD/automation/n8n/workflows:/workflows:ro"
           docker.n8n.io/n8nio/n8n:3.5.6
           import:workflow --input=/workflows/informaticrepair-telegram.json
-      - run: docker build -t informaticrepair-backend:ci backend
-      - run: docker build -t informaticrepair-frontend:ci frontend
+      - name: Probar build de imagen backend
+        if: ${{ github.event_name != 'workflow_call' || inputs.validate_docker_build }}
+        run: docker build -t informaticrepair-backend:ci backend
+      - name: Probar build de imagen frontend
+        if: ${{ github.event_name != 'workflow_call' || inputs.validate_docker_build }}
+        run: docker build -t informaticrepair-frontend:ci frontend
