@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Overview } from './Overview'
 import { Icon, Sidebar, type View } from './Workspace'
 import {
-  getIncident, getIndicators, searchIncidents, SessionExpired, statuses, updateIncident,
+  getIncident, getIndicators, searchIncidents, SessionExpired, statuses, subscribeToIncidentChanges, updateIncident,
   type Detail, type Indicators, type Page, type Status,
 } from './services/incidents'
 
@@ -35,6 +35,7 @@ export default function Dashboard({ email, signOut, expired, authError }: Props)
   const [listError, setListError] = useState('')
   const [metricsError, setMetricsError] = useState('')
   const [detailError, setDetailError] = useState('')
+  const statusEdited = useRef(false)
 
   useEffect(() => {
     if (view !== 'incidencias') return
@@ -67,7 +68,7 @@ export default function Dashboard({ email, signOut, expired, authError }: Props)
     getIncident(selected, controller.signal)
       .then((value) => {
         setDetail(value)
-        setNewStatus(value.incident.status)
+        if (!statusEdited.current) setNewStatus(value.incident.status)
         setDetailError('')
       })
       .catch((cause: unknown) => {
@@ -78,9 +79,20 @@ export default function Dashboard({ email, signOut, expired, authError }: Props)
     return () => controller.abort()
   }, [view, selected, revision, expired])
 
+  // Tiempo real: cada cambio de una incidencia (Telegram, diagnóstico o estado) refresca listado, indicadores y detalle.
+  useEffect(() => {
+    let timer: number | undefined
+    const unsubscribe = subscribeToIncidentChanges(() => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setRevision((value) => value + 1), 300)
+    })
+    return () => { window.clearTimeout(timer); unsubscribe() }
+  }, [])
+
   function show(code: string) {
     if (code === selected) return
     setSelected(code)
+    statusEdited.current = false
     setDetail(null)
     setNote('')
     setDetailError('')
@@ -93,6 +105,7 @@ export default function Dashboard({ email, signOut, expired, authError }: Props)
     try {
       await updateIncident(selected, newStatus === detail?.incident.status ? undefined : newStatus, note.trim())
       setNote('')
+      statusEdited.current = false
       setRevision((value) => value + 1)
     } catch (cause) {
       if (cause instanceof SessionExpired) expired()
@@ -201,7 +214,7 @@ export default function Dashboard({ email, signOut, expired, authError }: Props)
                       </div>
                       <form onSubmit={save} className="grid gap-3 border-t border-slate-200 pt-4">
                         <label className="grid gap-1">Estado de atención
-                          <select className={field} value={newStatus} disabled={saving} onChange={(event) => setNewStatus(event.target.value as Status)}>
+                          <select className={field} value={newStatus} disabled={saving} onChange={(event) => { statusEdited.current = true; setNewStatus(event.target.value as Status) }}>
                             {Object.entries(statuses).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
                           </select>
                         </label>

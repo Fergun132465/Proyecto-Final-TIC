@@ -81,3 +81,20 @@ export async function updateIncident(code: string, status: Status | undefined, o
     body: JSON.stringify({ status, observation }),
   })
 }
+
+/**
+ * Escucha los cambios de incidencias por SSE. El canal es solo de bajada: cada evento avisa que algo
+ * cambió y el panel vuelve a consultar. `EventSource` se reconecta solo; al reconectar también se
+ * avisa, por si hubo eventos mientras la conexión estaba caída.
+ */
+export function subscribeToIncidentChanges(onChange: () => void) {
+  const source = new EventSource(`${API_BASE_URL}/api/v1/incidents/stream`, { withCredentials: true })
+  let reconnected = false
+  source.addEventListener('incident', onChange)
+  source.addEventListener('error', () => { reconnected = true })
+  source.addEventListener('open', () => {
+    if (reconnected) onChange()
+    reconnected = false
+  })
+  return () => source.close()
+}
