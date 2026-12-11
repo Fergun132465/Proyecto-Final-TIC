@@ -62,7 +62,7 @@ class IncidentFlowTest {
         var registered = readOk(send("POST", AUTOMATION + "/incidents", payload, MACHINE));
         String code = registered.path("trackingCode").asString();
         assertThat(code).matches("IR-[A-F0-9]{28}");
-        assertThat(registered.path("estado").asString()).isEqualTo("Recibida");
+        assertThat(registered.path("estado").asString()).isEqualTo("Registrada, falta entregar el equipo");
         assertThat(readOk(send("POST", AUTOMATION + "/incidents", payload, MACHINE)).path("trackingCode")
                 .asString()).as("el mismo updateId no duplica la solicitud").isEqualTo(code);
         assertThat(send("GET", INCIDENTS + "/" + code, null, Map.of()).statusCode()).isEqualTo(401);
@@ -70,14 +70,14 @@ class IncidentFlowTest {
         var own = readOk(send("GET", AUTOMATION + "/customers/" + chat + "/incidents", null, MACHINE));
         assertThat(own.size()).isEqualTo(1);
         assertThat(own.path(0).path("trackingCode").asString()).isEqualTo(code);
-        assertThat(own.path(0).path("estado").asString()).isEqualTo("Recibida");
+        assertThat(own.path(0).path("estado").asString()).isEqualTo("Registrada, falta entregar el equipo");
         assertThat(own.path(0).path("resuelta").asBoolean()).isFalse();
         assertThat(own.path(0).path("equipo").asString()).contains("laptop", "Lenovo");
         assertThat(readOk(send("GET", AUTOMATION + "/customers/" + (chat + 1) + "/incidents", null, MACHINE)).size())
                 .as("otro chat no ve la solicitud").isZero();
 
         login();
-        var page = readOk(send("GET", INCIDENTS + "?q=" + code + "&status=RECIBIDA", null, Map.of()));
+        var page = readOk(send("GET", INCIDENTS + "?q=" + code + "&status=REGISTRADA", null, Map.of()));
         assertThat(page.path("items").size()).isEqualTo(1);
         assertThat(page.path("hasNext").asBoolean()).isFalse();
         assertThat(readOk(send("GET", INCIDENTS + "?q=" + code, null, Map.of())).path("items").size()).isEqualTo(1);
@@ -112,6 +112,12 @@ class IncidentFlowTest {
         assertThat(detail.path("history").path(2).path("actor").asString()).isEqualTo("integration@informaticrepair.test");
         assertThat(readOk(send("GET", INCIDENTS + "/indicators", null, Map.of())).path("total").asLong())
                 .isPositive();
+        var activity = readOk(send("GET", INCIDENTS + "/activity?limit=5", null, Map.of()));
+        assertThat(activity.size()).isBetween(1, 5);
+        assertThat(activity.path(0).path("trackingCode").asString()).isEqualTo(code);
+        assertThat(activity.path(0).path("customerFullName").asString()).isEqualTo("Cliente Prueba");
+        assertThat(activity.path(0).path("newStatus").asString()).isEqualTo("LISTA_PARA_ENTREGA");
+        assertThat(send("GET", INCIDENTS + "/activity?limit=500", null, Map.of()).statusCode()).isGreaterThanOrEqualTo(400);
 
         var resolved = readOk(send("GET", AUTOMATION + "/customers/" + chat + "/incidents", null, MACHINE));
         assertThat(resolved.path(0).path("resuelta").asBoolean()).isTrue();

@@ -1,6 +1,7 @@
 package pe.informaticrepair.api.incident.enums;
 
 public enum IncidentStatus {
+    REGISTRADA("Registrada, falta entregar el equipo"),
     RECIBIDA("Recibida"),
     PENDIENTE_EVALUACION_TECNICA("Pendiente de evaluación técnica"),
     EN_DIAGNOSTICO("En diagnóstico"),

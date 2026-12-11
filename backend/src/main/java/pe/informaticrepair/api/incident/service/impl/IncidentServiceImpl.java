@@ -18,6 +18,7 @@ import pe.informaticrepair.api.core.util.TextUtils;
 import pe.informaticrepair.api.customer.service.CustomerService;
 import pe.informaticrepair.api.incident.dto.CountResponse;
 import pe.informaticrepair.api.incident.dto.CreateIncidentRequest;
+import pe.informaticrepair.api.incident.dto.ActivityResponse;
 import pe.informaticrepair.api.incident.dto.ChatIncidentResponse;
 import pe.informaticrepair.api.incident.dto.IncidentDetailResponse;
 import pe.informaticrepair.api.incident.dto.IncidentPageResponse;
@@ -96,7 +97,7 @@ public class IncidentServiceImpl implements IncidentService {
 
         String observation = updateId == null ? "Incidencia registrada por el personal."
                 : "Incidencia registrada mediante Telegram.";
-        history.save(new IncidentHistory(incident, null, null, IncidentStatus.RECIBIDA, observation));
+        history.save(new IncidentHistory(incident, null, null, incident.getStatus(), observation));
         events.publishEvent(new IncidentChangedEvent(IncidentChangedEvent.Type.CREATED, incident.getTrackingCode()));
         return mapper.toResponse(incident);
     }
@@ -141,6 +142,18 @@ public class IncidentServiceImpl implements IncidentService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ActivityResponse> activity(int limit) {
+        return history.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, limit)).stream()
+                .map(entry -> new ActivityResponse(entry.getId(), entry.getIncident().getTrackingCode(),
+                        entry.getIncident().getCustomer().getFullName(), describe(entry.getIncident()),
+                        entry.getPreviousStatus() == null ? null : entry.getPreviousStatus().name(),
+                        entry.getNewStatus().name(), entry.getObservation(),
+                        entry.getUser() == null ? null : entry.getUser().getEmail(), entry.getCreatedAt()))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public void update(String code, IncidentStatus next, String observation, String actor) {
         String normalized = TextUtils.normalizeCode(code);
@@ -165,6 +178,7 @@ public class IncidentServiceImpl implements IncidentService {
 
     private String notificationText(String code, IncidentStatus status) {
         String headline = switch (status) {
+            case RECIBIDA -> "Recibimos tu equipo en InformaticRepair.";
             case LISTA_PARA_ENTREGA -> "Tu equipo está listo para entrega.";
             case ENTREGADA -> "Tu equipo fue entregado. Gracias por confiar en nosotros.";
             case CANCELADA -> "Tu solicitud fue cancelada.";

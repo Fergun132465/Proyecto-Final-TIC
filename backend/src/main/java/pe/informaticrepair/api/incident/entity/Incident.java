@@ -59,7 +59,7 @@ public class Incident {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
-    private IncidentStatus status = IncidentStatus.RECIBIDA;
+    private IncidentStatus status = IncidentStatus.REGISTRADA;
 
     @Convert(converter = StringListConverter.class)
     @ColumnTransformer(write = "CAST(? AS jsonb)")
@@ -103,6 +103,8 @@ public class Incident {
         this.description = description;
         this.telegramUpdateId = telegramUpdateId;
         this.aiState = AiState.PENDIENTE;
+        // Por Telegram el equipo aún no llegó; si lo registra el personal, ya lo tiene en mano.
+        this.status = telegramUpdateId == null ? IncidentStatus.RECIBIDA : IncidentStatus.REGISTRADA;
     }
 
     @PrePersist

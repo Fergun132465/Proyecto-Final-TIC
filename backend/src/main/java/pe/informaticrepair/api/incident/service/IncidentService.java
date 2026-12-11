@@ -6,6 +6,7 @@ import pe.informaticrepair.api.incident.dto.ChatIncidentResponse;
 import pe.informaticrepair.api.incident.dto.IncidentDetailResponse;
 import pe.informaticrepair.api.incident.dto.IncidentPageResponse;
 import pe.informaticrepair.api.incident.dto.IncidentResponse;
+import pe.informaticrepair.api.incident.dto.ActivityResponse;
 import pe.informaticrepair.api.incident.dto.IndicatorsResponse;
 import pe.informaticrepair.api.incident.enums.IncidentStatus;
 
@@ -22,6 +23,9 @@ public interface IncidentService {
     IncidentPageResponse search(String term, IncidentStatus status, int page, int size);
 
     IndicatorsResponse indicators();
+
+    /** Últimos movimientos de todas las solicitudes (máximo {@code limit}). */
+    List<ActivityResponse> activity(int limit);
 
     /** Cambia el estado y/o agrega una observación; avisa al cliente cuando el estado cambia. */
     void update(String code, IncidentStatus next, String observation, String actor);

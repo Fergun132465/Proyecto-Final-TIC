@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import pe.informaticrepair.api.incident.dto.ActivityResponse;
 import pe.informaticrepair.api.incident.dto.CreateIncidentRequest;
 import pe.informaticrepair.api.incident.dto.IncidentDetailResponse;
 import pe.informaticrepair.api.incident.dto.IncidentPageResponse;
@@ -56,6 +58,11 @@ public class IncidentController {
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {
         return stream.subscribe();
+    }
+
+    @GetMapping("/activity")
+    public List<ActivityResponse> activity(@RequestParam(defaultValue = "40") @Min(1) @Max(100) int limit) {
+        return incidents.activity(limit);
     }
 
     @GetMapping("/indicators")
