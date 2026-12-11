@@ -1,20 +1,29 @@
-# Telegram y n8n
+# Bot de Telegram y diagnóstico con IA en n8n
 
-El flujo recibe mensajes privados en n8n, los envía al backend y devuelve su respuesta en Telegram. El backend usa el mismo bot para avisar al cliente cuando cambia el estado de su solicitud.
+Toda la lógica conversacional y el diagnóstico viven en n8n; el backend solo guarda y entrega datos (`/api/v1/automation/**`, protegido con `X-Automation-Key`). Dos flujos:
 
-## Conectar el bot
+| Archivo | Qué hace |
+| --- | --- |
+| [informaticrepair-bot-telegram.json](workflows/informaticrepair-bot-telegram.json) | Agente de IA (DeepSeek) que atiende al cliente: registra solicitudes, informa el estado y responde del FAQ. **El prompt está en el nodo «Asistente InformaticRepair» → Options → System Message.** |
+| [informaticrepair-diagnostico.json](workflows/informaticrepair-diagnostico.json) | Cada 15 s toma una incidencia nueva, oculta correos y teléfonos, la clasifica con DeepSeek y guarda categoría, prioridad, causas y verificaciones. El prompt está en «Agente de diagnóstico». |
 
-1. Crea un bot en BotFather. Guarda su token en `TELEGRAM_BOT_TOKEN` dentro de `.env`. En n8n crea una credencial **Telegram API** con ese mismo token.
-2. En `.env`, usa una clave aleatoria para `AUTOMATION_API_KEY`. La copia local ya tiene una generada. Crea una credencial **Header Auth** en n8n con el nombre de encabezado `X-Automation-Key` y esa clave como valor.
-3. Configura `GEMINI_API_KEY` para clasificación y respuestas generativas. El modelo predeterminado es `gemini-3.5-flash-lite`. Completa `BUSINESS_FAQ` con los horarios, precios referenciales y canales confirmados de la empresa. Con la clave de Gemini vacía, el bot responde con la información cargada y registra los casos para atención manual.
-4. Configura `N8N_WEBHOOK_URL` con la URL **HTTPS pública** que redirige al puerto de n8n, por ejemplo `https://bot.tu-dominio.example/`. Para una prueba local puedes usar un túnel HTTPS. Si usas un proxy inverso, configura `N8N_PROXY_HOPS` con el total real de saltos y conserva las cabeceras reenviadas. Reinicia mediante `docker compose ... up -d` tras editar el entorno. [Configuración de URL webhook en n8n](https://docs.n8n.io/hosting/configuration/configuration-examples/webhook-url/).
-5. Importa [informaticrepair-telegram.json](workflows/informaticrepair-telegram.json) en n8n. Asigna la credencial **Telegram API** a **Telegram · Mensaje** y **Responder en Telegram**. Asigna **Header Auth** a **API de InformaticRepair**. Con ambas aplicaciones en el mismo Compose, el nodo usa `http://backend:8080`. Si n8n está en otra infraestructura, cambia esa URL por una dirección HTTPS accesible desde su instancia.
-6. Publica el flujo. Telegram mantiene un webhook por bot. Si ya hay un entorno activo con ese token, usa otro bot para las pruebas. [Telegram Trigger y webhooks](https://docs.n8n.io/integrations/builtin/trigger-nodes/n8n-nodes-base.telegramtrigger/common-issues/).
+El aviso de «tu equipo está listo» lo envía el backend con el mismo bot cuando el técnico cambia el estado desde el panel.
+
+## Conectar
+
+1. Crea un bot en BotFather y guarda su token en `TELEGRAM_BOT_TOKEN` (`.env`).
+2. Pon una clave aleatoria en `AUTOMATION_API_KEY` (`.env`).
+3. Configura `N8N_WEBHOOK_URL` con la URL **HTTPS pública** de n8n (para pruebas, un túnel). Reinicia con `docker compose ... up -d`.
+4. En n8n crea tres credenciales:
+   - **Telegram API**: token del bot.
+   - **Header Auth**: nombre `X-Automation-Key`, valor = `AUTOMATION_API_KEY`.
+   - **DeepSeek**: tu API key (ya no va en el backend).
+5. Importa los dos JSON (o `n8n import:workflow`), asigna las credenciales en los nodos marcados y **publica** ambos flujos. Telegram admite un webhook por bot.
 
 ## Prueba de aceptación
 
-1. Envía `/start` al bot y comprueba el menú. Prueba `/servicios` y una pregunta sobre horarios.
-2. Envía `/registrar` para obtener la plantilla. Completa en ese mismo formato un mensaje de prueba, con el comando en la primera línea y los datos en las siguientes.
-3. Copia el código generado y envía `/estado CÓDIGO`. Debe aparecer `Recibida`.
-4. En el panel busca el código y revisa el diagnóstico preliminar. Si sigue en proceso, usa **Actualizar datos**. Cambia el estado a **En diagnóstico** y guarda una observación.
-5. Comprueba el aviso en Telegram y vuelve a ejecutar `/estado CÓDIGO`. El historial técnico se consulta desde el panel.
+1. Escribe `/start` al bot: debe presentarse y ofrecer registrar, ver estado e información.
+2. Pregunta por horarios: responde solo con los datos de «Configuración organizacional» del panel.
+3. Registra una reparación conversando; al confirmar entrega un código `IR-…`.
+4. En el panel aparece la incidencia en segundos (SSE) y, poco después, con su diagnóstico.
+5. Cambia el estado a **Lista para entrega**: llega el aviso a Telegram. Pregunta «¿cómo va mi equipo?» y confirma el estado.
