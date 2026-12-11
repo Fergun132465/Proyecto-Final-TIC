@@ -78,4 +78,6 @@ services:
 
 volumes:
   postgres_data:
+    name: ${POSTGRES_VOLUME_NAME:-informaticrepair_postgres_data}
   n8n_data:
+    name: ${N8N_VOLUME_NAME:-informaticrepair_n8n_data}

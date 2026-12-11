@@ -24,7 +24,7 @@ docker compose --env-file .env -f infra/docker/docker-compose.yml -f infra/docke
 
 El archivo local `.env.local-ca.pem` está excluido de Git. En otra red, usa el comando estándar o configura `LOCAL_CA_FILE` con la CA de confianza de esa red si la necesita.
 
-Si solo necesitas el panel, ejecuta el mismo comando con `--profile apps`. Para detener los servicios conservando los datos, usa los perfiles iniciados y sustituye `up -d --build` por `down`. La copia local conserva `COMPOSE_PROJECT_NAME=docker` para reutilizar su volumen de PostgreSQL previo. Mantén el nombre del proyecto en cada instalación para volver a utilizar sus volúmenes.
+Si solo necesitas el panel, ejecuta el mismo comando con `--profile apps`. Para detener los servicios conservando los datos, usa los perfiles iniciados y sustituye `up -d --build` por `down`. El proyecto de Compose usa `informaticrepair`. En esta computadora se conservan los volúmenes de datos existentes para mantener PostgreSQL y n8n al renombrar los contenedores.
 
 ## Desarrollo local
 
