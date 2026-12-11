@@ -35,8 +35,6 @@ services:
       APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
       AUTOMATION_API_KEY: ${AUTOMATION_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
       BUSINESS_FAQ: ${BUSINESS_FAQ:-}
       BUSINESS_NAME: ${BUSINESS_NAME:-InformaticRepair}
       BUSINESS_SERVICES: ${BUSINESS_SERVICES:-}
@@ -48,13 +46,7 @@ services:
       NOTIFICATION_POLL_MS: ${NOTIFICATION_POLL_MS:-2000}
       NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-6}
       NOTIFICATION_RETRY_BASE_DELAY: ${NOTIFICATION_RETRY_BASE_DELAY:-30s}
-      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
-      DEEPSEEK_CONNECT_TIMEOUT: ${DEEPSEEK_CONNECT_TIMEOUT:-3s}
-      DEEPSEEK_READ_TIMEOUT: ${DEEPSEEK_READ_TIMEOUT:-20s}
-      DEEPSEEK_MAX_TOKENS: ${DEEPSEEK_MAX_TOKENS:-1024}
-      DEEPSEEK_DIAGNOSIS_TEMPERATURE: ${DEEPSEEK_DIAGNOSIS_TEMPERATURE:-0.2}
-      DEEPSEEK_ANSWER_TEMPERATURE: ${DEEPSEEK_ANSWER_TEMPERATURE:-0.5}
-      DIAGNOSIS_POLL_MS: ${DIAGNOSIS_POLL_MS:-2000}
+      DIAGNOSIS_CLAIM_TIMEOUT: ${DIAGNOSIS_CLAIM_TIMEOUT:-5m}
       SSE_TIMEOUT: ${SSE_TIMEOUT:-30m}
       SSE_HEARTBEAT_MS: ${SSE_HEARTBEAT_MS:-25000}
     ports:
@@ -89,11 +81,20 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       GENERIC_TIMEZONE: ${TIMEZONE:-America/Lima}
       TZ: ${TIMEZONE:-America/Lima}
+      # Los flujos leen la URL del backend de esta variable (en Railway: su dirección privada).
+      BACKEND_URL: ${N8N_BACKEND_URL:-http://backend:8080}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Solo las lee automation/n8n/setup.mjs para crear las credenciales; los flujos no acceden al entorno.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      AUTOMATION_API_KEY: ${AUTOMATION_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
     ports:
       - "127.0.0.1:${N8N_PORT:-5678}:5678"
     volumes:
       - n8n_data:/home/node/.n8n
       - ../../automation/n8n/workflows:/workflows:ro
+      - ../../automation/n8n/setup.mjs:/automation/setup.mjs:ro
 
 volumes:
   postgres_data:
