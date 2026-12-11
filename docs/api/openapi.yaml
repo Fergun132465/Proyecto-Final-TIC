@@ -153,35 +153,130 @@ paths:
         '204': { description: Cambio guardado }
         '400': { description: Indica un estado distinto o una observación }
         '404': { description: Incidencia no encontrada }
-  /api/v1/automation/telegram:
+  /api/v1/automation/incidents:
     post:
       security:
         - automation: []
-      summary: Procesar un mensaje privado de Telegram a través de n8n
+      summary: Registrar una solicitud en nombre de un chat de Telegram (n8n)
+      description: Idempotente por updateId. Devuelve el código de seguimiento.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [updateId, chatId, text]
+              required: [updateId, chatId, deviceType, description]
               properties:
                 updateId: { type: integer, format: int64, minimum: 0 }
                 chatId: { type: integer, format: int64, minimum: 1 }
-                text: { type: string, maxLength: 4096 }
+                customerFullName: { type: string, maxLength: 200 }
+                phone: { type: string, maxLength: 32 }
+                deviceType: { type: string, enum: [COMPUTADORA, LAPTOP, IMPRESORA, OTRO] }
+                deviceBrand: { type: string, maxLength: 120 }
+                deviceModel: { type: string, maxLength: 120 }
+                description: { type: string, maxLength: 4000 }
       responses:
         '200':
-          description: Destino y respuesta para Telegram
+          description: Solicitud registrada
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  chatId: { type: integer, format: int64 }
-                  text: { type: string }
-        '400': { description: Mensaje inválido }
+                  trackingCode: { type: string }
+                  estado: { type: string }
+        '400': { description: Datos inválidos (mensaje legible en `error`) }
         '401': { description: Clave incorrecta }
         '503': { description: Integración sin configurar }
+  /api/v1/automation/customers/{chatId}/incidents:
+    get:
+      security:
+        - automation: []
+      summary: Últimas 5 solicitudes del chat con su estado visible
+      parameters:
+        - { name: chatId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Lista (vacía si el chat no tiene solicitudes)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    trackingCode: { type: string }
+                    equipo: { type: string }
+                    estado: { type: string }
+                    resuelta: { type: boolean }
+                    actualizada: { type: string, format: date-time }
+  /api/v1/automation/facts:
+    get:
+      security:
+        - automation: []
+      summary: Datos del negocio que el bot puede citar
+      responses:
+        '200':
+          description: Nombre y texto de hechos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  businessName: { type: string }
+                  facts: { type: string }
+  /api/v1/automation/diagnoses/claim:
+    post:
+      security:
+        - automation: []
+      summary: Reclamar la siguiente incidencia por diagnosticar
+      responses:
+        '200':
+          description: Incidencia marcada como en proceso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trackingCode: { type: string }
+                  deviceType: { type: string }
+                  description: { type: string }
+        '204': { description: No hay incidencias pendientes }
+  /api/v1/automation/incidents/{trackingCode}/diagnosis:
+    post:
+      security:
+        - automation: []
+      summary: Guardar el diagnóstico preliminar generado por la IA
+      parameters:
+        - { name: trackingCode, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category, priority, causes, recommendations]
+              properties:
+                category: { type: string, enum: [ENERGIA, RENDIMIENTO, PANTALLA, ALMACENAMIENTO, SOFTWARE, CONECTIVIDAD, IMPRESION, OTRA] }
+                priority: { type: string, enum: [BAJA, MEDIA, ALTA, URGENTE] }
+                causes: { type: array, maxItems: 4, items: { type: string, maxLength: 500 } }
+                recommendations: { type: array, maxItems: 4, items: { type: string, maxLength: 500 } }
+      responses:
+        '204': { description: Diagnóstico guardado }
+        '400': { description: Resultado inválido }
+        '404': { description: Incidencia no encontrada }
+        '409': { description: El diagnóstico ya estaba cerrado }
+  /api/v1/automation/incidents/{trackingCode}/diagnosis/failure:
+    post:
+      security:
+        - automation: []
+      summary: Marcar el diagnóstico como fallido (queda para revisión manual)
+      parameters:
+        - { name: trackingCode, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Marcado como fallido }
+        '404': { description: Incidencia no encontrada }
+        '409': { description: El diagnóstico ya estaba cerrado }
   /api/v1/organization-settings:
     get:
       summary: Listar los datos de la organización que usa el asistente
@@ -282,7 +377,7 @@ components:
         email: { type: string, format: email }
     Status:
       type: string
-      enum: [RECIBIDA, PENDIENTE_EVALUACION_TECNICA, EN_DIAGNOSTICO, EN_REPARACION, LISTA_PARA_ENTREGA, ENTREGADA, CANCELADA]
+      enum: [REGISTRADA, RECIBIDA, PENDIENTE_EVALUACION_TECNICA, EN_DIAGNOSTICO, EN_REPARACION, LISTA_PARA_ENTREGA, ENTREGADA, CANCELADA]
     Device:
       type: string
       enum: [COMPUTADORA, LAPTOP, IMPRESORA, OTRO]

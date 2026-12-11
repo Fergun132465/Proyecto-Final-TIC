@@ -33,6 +33,5 @@ Inicia solo PostgreSQL con `docker compose --env-file .env -f infra/docker/docke
 ## Validación y despliegue
 
 - `mvn verify` comprueba la integración con el cliente DeepSeek simulado. Con `IR_INTEGRATION_TEST=true` y una base de pruebas configurada por `DB_URL`, `DB_USERNAME` y `DB_PASSWORD`, también prueba la API HTTP y PostgreSQL. Ejecuta la prueba contra una base aislada, ya que registra incidencias y un usuario de prueba.
-- Para medir exactitud de clasificación y latencia de DeepSeek con siete casos sintéticos, exporta `DEEPSEEK_API_KEY` en la terminal, activa `IR_DEEPSEEK_EVALUATION=true` y ejecuta `mvn -Dtest=DeepSeekEvaluationTest test` desde `backend`. Opcionalmente, define `DEEPSEEK_MODEL`. La prueba llama a DeepSeek y reporta resultados medidos sin incluir datos de clientes.
 - GitHub Actions valida las pruebas, el frontend, Docker Compose y la importación del flujo. La [guía de CI/CD](.github/workflows/README.md) explica cómo publicar las imágenes en GHCR y desplegarlas en un servidor con Docker.
 - El contrato HTTP está en [OpenAPI](docs/api/openapi.yaml).
