@@ -1,68 +1,86 @@
 name: Publicar y desplegar
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      deploy:
-        description: Desplegar también en el runner de InformaticRepair
+      skip_deploy:
+        description: Solo publicar imágenes en GHCR sin redesplegar en Railway
         type: boolean
         default: false
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    name: Verificar pruebas y configuración
     uses: ./.github/workflows/ci.yml
+    with:
+      validate_docker_build: false
 
   publish:
+    name: Publicar imagen ${{ matrix.app }} en GHCR
     needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    outputs:
-      image_base: ${{ steps.image.outputs.base }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - backend
+          - frontend
     steps:
       - uses: actions/checkout@v4
-      - id: image
-        run: echo "base=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - name: Publicar imágenes por commit
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE_BASE: ${{ steps.image.outputs.base }}
-        run: |
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for app in backend frontend; do
-            image="$IMAGE_BASE/$app:$GITHUB_SHA"
-            docker build --tag "$image" "$app"
-            docker push "$image"
-          done
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/${{ matrix.app }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=,format=long
+            type=sha,prefix=sha-,format=short
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.app }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
   deploy:
-    if: inputs.deploy
+    name: Desplegar en Railway
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_deploy }}
     needs: publish
-    runs-on: [self-hosted, linux, informaticrepair]
+    runs-on: ubuntu-latest
     environment: production
-    concurrency: informaticrepair-production
-    permissions:
-      contents: read
-      packages: read
     steps:
-      - uses: actions/checkout@v4
-      - name: Desplegar en Docker Compose
+      - name: Instalar Railway CLI
+        run: npm install -g @railway/cli
+      - name: Redesplegar backend y frontend en Railway
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE_BASE: ${{ needs.publish.outputs.image_base }}
-          DEPLOY_ENV_FILE: ${{ vars.INFORMATICREPAIR_ENV_FILE }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          BACKEND_SERVICE: ${{ vars.RAILWAY_BACKEND_SERVICE || 'backend' }}
+          FRONTEND_SERVICE: ${{ vars.RAILWAY_FRONTEND_SERVICE || 'frontend' }}
         run: |
-          test -n "$DEPLOY_ENV_FILE" && test -r "$DEPLOY_ENV_FILE"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'docker logout ghcr.io >/dev/null 2>&1; rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          export BACKEND_IMAGE="$IMAGE_BASE/backend:$GITHUB_SHA"
-          export FRONTEND_IMAGE="$IMAGE_BASE/frontend:$GITHUB_SHA"
-          docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml --profile apps --profile automation pull
-          docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml --profile apps --profile automation up -d --no-build --wait
-          port="$(docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml port backend 8080 | awk -F: '{print $NF}')"
-          curl --fail --silent --show-error --retry 15 --retry-connrefused "http://127.0.0.1:$port/actuator/health"
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "Falta el secreto RAILWAY_TOKEN en GitHub Actions." >&2
+            exit 1
+          fi
+          railway redeploy --service "$BACKEND_SERVICE" --yes
+          railway redeploy --service "$FRONTEND_SERVICE" --yes
