@@ -1,0 +1,246 @@
+openapi: 3.1.0
+info:
+  title: InformaticRepair
+  version: 1.0.0
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /api/v1/auth/csrf:
+    get:
+      security: []
+      summary: Generar token CSRF y su cookie
+      responses:
+        '200':
+          description: Encabezado y token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [headerName, token]
+                properties:
+                  headerName: { type: string, const: X-XSRF-TOKEN }
+                  token: { type: string }
+  /api/v1/auth/login:
+    post:
+      security:
+        - csrf: []
+      summary: Autenticar al usuario y comenzar una sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { description: Credenciales inválidas }
+        '403': { description: Token CSRF inválido }
+  /api/v1/auth/me:
+    get:
+      summary: Identificar la sesión
+      responses:
+        '200':
+          description: Usuario autenticado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { description: Sesión requerida }
+  /api/v1/auth/logout:
+    post:
+      security:
+        - session: []
+          csrf: []
+      summary: Cerrar sesión
+      responses:
+        '204': { description: Sesión cerrada }
+  /api/v1/incidents:
+    get:
+      summary: Buscar incidencias y filtrar por estado
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 150 } }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/Status' }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Página de resultados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+                  page: { type: integer }
+                  hasNext: { type: boolean }
+        '401': { description: Sesión requerida }
+    post:
+      security:
+        - session: []
+          csrf: []
+      summary: Registrar una solicitud desde una sesión técnica
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateIncident' }
+      responses:
+        '201':
+          description: Incidencia registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Incident' }
+        '400': { description: Datos incompletos o inválidos }
+  /api/v1/incidents/indicators:
+    get:
+      summary: Consultar indicadores del panel
+      responses:
+        '200':
+          description: Total, estados y diez categorías más frecuentes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, format: int64 }
+                  byStatus: { type: array, items: { $ref: '#/components/schemas/Count' } }
+                  topCategories: { type: array, items: { $ref: '#/components/schemas/Count' } }
+  /api/v1/incidents/{trackingCode}:
+    parameters:
+      - name: trackingCode
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Consultar el detalle y el historial técnico
+      responses:
+        '200':
+          description: Incidencia e historial
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  incident: { $ref: '#/components/schemas/Incident' }
+                  history: { type: array, items: { $ref: '#/components/schemas/History' } }
+        '404': { description: Incidencia no encontrada }
+    patch:
+      security:
+        - session: []
+          csrf: []
+      summary: Cambiar el estado o añadir una observación técnica
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: '#/components/schemas/Status' }
+                observation: { type: string, maxLength: 4000 }
+      responses:
+        '204': { description: Cambio guardado }
+        '400': { description: Indica un estado distinto o una observación }
+        '404': { description: Incidencia no encontrada }
+  /api/v1/automation/telegram:
+    post:
+      security:
+        - automation: []
+      summary: Procesar un mensaje privado de Telegram a través de n8n
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [updateId, chatId, text]
+              properties:
+                updateId: { type: integer, format: int64, minimum: 0 }
+                chatId: { type: integer, format: int64, minimum: 1 }
+                text: { type: string, maxLength: 4096 }
+      responses:
+        '200':
+          description: Destino y respuesta para Telegram
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  chatId: { type: integer, format: int64 }
+                  text: { type: string }
+        '400': { description: Mensaje inválido }
+        '401': { description: Clave incorrecta }
+        '503': { description: Integración sin configurar }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: JSESSIONID }
+    csrf: { type: apiKey, in: header, name: X-XSRF-TOKEN }
+    automation: { type: apiKey, in: header, name: X-Automation-Key }
+  schemas:
+    User:
+      type: object
+      properties:
+        email: { type: string, format: email }
+    Status:
+      type: string
+      enum: [RECIBIDA, PENDIENTE_EVALUACION_TECNICA, EN_DIAGNOSTICO, EN_REPARACION, LISTA_PARA_ENTREGA, ENTREGADA, CANCELADA]
+    Device:
+      type: string
+      enum: [COMPUTADORA, LAPTOP, IMPRESORA, OTRO]
+    CreateIncident:
+      type: object
+      required: [telegramChatId, deviceType, description]
+      properties:
+        telegramChatId: { type: integer, format: int64, minimum: 1 }
+        customerFullName: { type: string, maxLength: 200, description: Obligatorio para un chat nuevo }
+        phone: { type: string, maxLength: 32, description: Obligatorio para un chat nuevo }
+        deviceType: { $ref: '#/components/schemas/Device' }
+        deviceBrand: { type: string, maxLength: 120 }
+        deviceModel: { type: string, maxLength: 120 }
+        description: { type: string, minLength: 1, maxLength: 4000 }
+    Incident:
+      type: object
+      properties:
+        trackingCode: { type: string }
+        deviceType: { $ref: '#/components/schemas/Device' }
+        deviceBrand: { type: [string, 'null'] }
+        deviceModel: { type: [string, 'null'] }
+        description: { type: string }
+        category: { type: [string, 'null'] }
+        priority: { enum: [BAJA, MEDIA, ALTA, URGENTE, null] }
+        status: { $ref: '#/components/schemas/Status' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        customerFullName: { type: string }
+        phone: { type: string }
+        aiState: { enum: [NO_CONFIGURADA, PENDIENTE, COMPLETADA, FALLIDA] }
+        aiProcessingMs: { type: [integer, 'null'], format: int64 }
+        possibleCauses: { type: array, items: { type: string } }
+        recommendations: { type: array, items: { type: string } }
+    History:
+      type: object
+      properties:
+        previousStatus:
+          anyOf:
+            - { $ref: '#/components/schemas/Status' }
+            - { type: 'null' }
+        newStatus: { $ref: '#/components/schemas/Status' }
+        observation: { type: [string, 'null'] }
+        actor: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    Count:
+      type: object
+      properties:
+        label: { type: string }
+        count: { type: integer, format: int64 }

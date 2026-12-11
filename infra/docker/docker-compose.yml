@@ -1,38 +1,80 @@
+name: informaticrepair
+
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: informaticrepair-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-informaticrepair}
       POSTGRES_USER: ${POSTGRES_USER:-ir_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ir_app} -d ${POSTGRES_DB:-informaticrepair}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  backend:
+    profiles: ["apps"]
+    image: ${BACKEND_IMAGE:-informaticrepair-backend:local}
+    build:
+      context: ../../backend
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-informaticrepair}
+      DB_USERNAME: ${POSTGRES_USER:-ir_app}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_INITIAL_USER_EMAIL: ${APP_INITIAL_USER_EMAIL:-}
+      APP_INITIAL_USER_NAME: ${APP_INITIAL_USER_NAME:-}
+      APP_INITIAL_USER_PASSWORD: ${APP_INITIAL_USER_PASSWORD:-}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
+      AUTOMATION_API_KEY: ${AUTOMATION_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      BUSINESS_FAQ: ${BUSINESS_FAQ:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    profiles: ["apps"]
+    image: ${FRONTEND_IMAGE:-informaticrepair-frontend:local}
+    build:
+      context: ../../frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+
   n8n:
-    image: n8nio/n8n:latest
-    container_name: informaticrepair-n8n
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.5.6}
     profiles: ["automation"]
     restart: unless-stopped
     environment:
-      N8N_HOST: localhost
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-}
       N8N_PORT: 5678
-      N8N_PROTOCOL: http
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-replace_with_a_random_32_character_key}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
+      N8N_PROXY_HOPS: ${N8N_PROXY_HOPS:-1}
+      N8N_EDITOR_BASE_URL: ${N8N_EDITOR_BASE_URL:-}
+      N8N_DIAGNOSTICS_ENABLED: "false"
       GENERIC_TIMEZONE: America/Lima
       TZ: America/Lima
     ports:
-      - "${N8N_PORT:-5678}:5678"
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
     volumes:
       - n8n_data:/home/node/.n8n
+      - ../../automation/n8n/workflows:/workflows:ro
 
 volumes:
   postgres_data:
