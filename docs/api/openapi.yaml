@@ -182,12 +182,100 @@ paths:
         '400': { description: Mensaje inválido }
         '401': { description: Clave incorrecta }
         '503': { description: Integración sin configurar }
+  /api/v1/organization-settings:
+    get:
+      summary: Listar los datos de la organización que usa el asistente
+      parameters:
+        - { name: onlyActive, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: Entradas ordenadas por sortOrder
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OrganizationSetting' }
+    post:
+      security:
+        - session: []
+          csrf: []
+      summary: Crear una entrada (horarios, precios, canales, políticas)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationSettingRequest' }
+      responses:
+        '201':
+          description: Entrada creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationSetting' }
+        '400': { description: Datos inválidos }
+        '409': { description: Ya existe una entrada con ese título }
+  /api/v1/organization-settings/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    get:
+      summary: Consultar una entrada
+      responses:
+        '200':
+          description: Entrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationSetting' }
+        '404': { description: Entrada no encontrada }
+    put:
+      security:
+        - session: []
+          csrf: []
+      summary: Reemplazar una entrada. Sin sortOrder ni active conserva los actuales.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationSettingRequest' }
+      responses:
+        '200':
+          description: Entrada actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationSetting' }
+        '400': { description: Datos inválidos }
+        '404': { description: Entrada no encontrada }
+        '409': { description: Ya existe una entrada con ese título }
+    delete:
+      security:
+        - session: []
+          csrf: []
+      summary: Eliminar una entrada
+      responses:
+        '204': { description: Entrada eliminada }
+        '404': { description: Entrada no encontrada }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: JSESSIONID }
     csrf: { type: apiKey, in: header, name: X-XSRF-TOKEN }
     automation: { type: apiKey, in: header, name: X-Automation-Key }
   schemas:
+    OrganizationSettingRequest:
+      type: object
+      required: [title, content]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        content: { type: string, minLength: 1, maxLength: 2000 }
+        sortOrder: { type: integer, minimum: 0 }
+        active: { type: boolean }
+    OrganizationSetting:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        content: { type: string }
+        sortOrder: { type: integer }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     User:
       type: object
       properties:
