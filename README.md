@@ -1,51 +1,38 @@
 # InformaticRepair
 
-Monorepo para el prototipo de atención al cliente y gestión de incidencias técnicas de InformaticRepair.
+Prototipo de atención técnica que registra solicitudes de reparación mediante Telegram, prepara un diagnóstico preliminar con Gemini y permite al personal gestionar las incidencias desde un panel web.
 
-## Componentes previstos
+## Inicio local
 
-- `frontend/`: aplicación web con React, TypeScript y Tailwind CSS.
-- `backend/`: API modular con Java y Spring Boot; versionado de esquema con Flyway.
-- `automation/n8n/workflows/`: exportaciones de los flujos n8n, sin credenciales.
-- `infra/docker/`: configuración local de PostgreSQL y n8n mediante Docker Compose.
-- `docs/api/`: contrato OpenAPI.
-- `docs/architecture/adr/`: decisiones de arquitectura.
-- `.github/workflows/`: CI con GitHub Actions.
+Requiere Docker Desktop con Compose v2. El backend usa Java 21 y Maven. Para desarrollar el panel se usa Node.js 24 y npm.
 
-## Requisitos locales
-
-- Git
-- Docker Desktop con Docker Compose v2
-- Node.js 26 LTS para el frontend
-- Java 25 LTS y Maven para el backend
-
-Los archivos `.nvmrc` y `backend/.java-version` indican las ramas seleccionadas. Se puede usar cualquier distribución OpenJDK compatible con Java 25.
-
-## Inicio rápido
-
-1. Copia `.env.example` como `.env` en la raíz del repositorio y ajusta sus valores.
-2. Inicia PostgreSQL:
+1. Usa el `.env` local. Para otra instalación, copia `.env.example` a `.env` y configura las credenciales iniciales, PostgreSQL y las claves de integración. Git excluye `.env`.
+2. Desde la raíz, inicia los servicios:
 
    ```powershell
-   docker compose --env-file .env -f infra/docker/docker-compose.yml up -d postgres
+   docker compose --env-file .env -f infra/docker/docker-compose.yml --profile apps --profile automation up -d --build
    ```
 
-3. Para iniciar n8n localmente:
+3. Abre el panel en [localhost:3000](http://localhost:3000) e inicia sesión con `APP_INITIAL_USER_EMAIL` y `APP_INITIAL_USER_PASSWORD`. PostgreSQL conserva la contraseña del usuario existente. El backend publica su [estado de salud](http://localhost:8080/actuator/health).
+4. Abre [n8n](http://localhost:5678) y sigue la [guía del bot](automation/n8n/README.md). El formulario de acceso y la base de datos pueden arrancar con las credenciales externas vacías.
 
-   ```powershell
-   docker compose --env-file .env -f infra/docker/docker-compose.yml --profile automation up -d
-   ```
+En esta computadora, AVG inspecciona TLS. Agrega el archivo Compose de CA local al comando para usar el certificado exportado del almacén de confianza de Windows:
 
-4. PostgreSQL queda disponible en `localhost:5432` y n8n en `http://localhost:5678`.
+```powershell
+docker compose --env-file .env -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.local-ca.yml --profile apps --profile automation up -d --build
+```
 
-No subas `.env` al repositorio. Para detener los servicios usa el mismo comando de Compose con `down`.
+El archivo local `.env.local-ca.pem` está excluido de Git. En otra red, usa el comando estándar o configura `LOCAL_CA_FILE` con la CA de confianza de esa red si la necesita.
 
-## Convenciones
+Si solo necesitas el panel, ejecuta el mismo comando con `--profile apps`. Para detener los servicios conservando los datos, usa los perfiles iniciados y sustituye `up -d --build` por `down`. La copia local conserva `COMPOSE_PROJECT_NAME=docker` para reutilizar su volumen de PostgreSQL previo. Mantén el nombre del proyecto en cada instalación para volver a utilizar sus volúmenes.
 
-- Migraciones futuras de PostgreSQL en `backend/src/main/resources/db/migration/`.
-- Workflows y documentación en español mientras el proyecto académico se mantenga en español.
-- Mantener las claves de Telegram y Gemini en variables de entorno locales y GitHub Actions Secrets.
+## Desarrollo local
 
-## Pendiente
+Inicia solo PostgreSQL con `docker compose --env-file .env -f infra/docker/docker-compose.yml up -d postgres`. Desde `backend`, ejecuta `mvn spring-boot:run` con Java 21. Desde `frontend`, ejecuta `npm ci` y `npm run dev`, y abre [localhost:5173](http://localhost:5173). El backend lee `../.env` desde su carpeta y Vite reenvía `/api` a `http://localhost:8080`. Si usas otro puerto, configura `SERVER_PORT` y `VITE_DEV_API_TARGET` en las terminales correspondientes.
 
-El destino de despliegue aún no está decidido. La CI compilará las aplicaciones y construirá sus imágenes cuando se incorporen sus respectivos archivos de configuración.
+## Validación y despliegue
+
+- `mvn verify` comprueba la integración con el cliente Gemini simulado. Con `IR_INTEGRATION_TEST=true` y una base de pruebas configurada por `DB_URL`, `DB_USERNAME` y `DB_PASSWORD`, también prueba la API HTTP y PostgreSQL. Ejecuta la prueba contra una base aislada, ya que registra incidencias y un usuario de prueba.
+- Para medir exactitud de clasificación y latencia de Gemini con siete casos sintéticos, exporta `GEMINI_API_KEY` en la terminal, activa `IR_GEMINI_EVALUATION=true` y ejecuta `mvn -Dtest=GeminiEvaluationTest test` desde `backend`. Opcionalmente, define `GEMINI_MODEL`. La prueba llama a Google y reporta resultados medidos sin incluir datos de clientes.
+- GitHub Actions valida las pruebas, el frontend, Docker Compose y la importación del flujo. La [guía de CI/CD](.github/workflows/README.md) explica cómo publicar las imágenes en GHCR y desplegarlas en un servidor con Docker.
+- El contrato HTTP está en [OpenAPI](docs/api/openapi.yaml).

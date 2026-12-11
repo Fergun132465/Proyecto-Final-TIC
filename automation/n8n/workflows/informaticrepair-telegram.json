@@ -1,0 +1,138 @@
+{
+  "name": "InformaticRepair · Atención por Telegram",
+  "nodes": [
+    {
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "name": "Telegram · Mensaje",
+      "webhookId": "dd4cc954-4994-4f5a-8e3d-4db662cacc3d",
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "4ed6062b-6760-4914-9cd0-739f672f7547",
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "name": "Solo chats privados",
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "52aabbf6-083d-4bb0-8b3b-d7abdc01b50c",
+              "leftValue": "={{ $json.message.chat.type }}",
+              "rightValue": "private",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80bfc694-7734-4d89-a39d-23bd0ce90132",
+      "position": [
+        470,
+        300
+      ]
+    },
+    {
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "name": "API de InformaticRepair",
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8080/api/v1/automation/telegram",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ updateId: $json.update_id, chatId: $json.message.chat.id, text: $json.message.text ?? '' }) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "id": "11a98790-b57f-4a60-ac60-920cf427bba5",
+      "position": [
+        740,
+        300
+      ]
+    },
+    {
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "name": "Responder en Telegram",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "762fd98d-893a-4e36-b260-7db74407ad92",
+      "position": [
+        1010,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram · Mensaje": {
+      "main": [
+        [
+          {
+            "node": "Solo chats privados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solo chats privados": {
+      "main": [
+        [
+          {
+            "node": "API de InformaticRepair",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API de InformaticRepair": {
+      "main": [
+        [
+          {
+            "node": "Responder en Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

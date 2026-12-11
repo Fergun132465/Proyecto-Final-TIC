@@ -1,3 +1,3 @@
-# Contrato de API
+# API de InformaticRepair
 
-La especificación OpenAPI se ubicará en `docs/api/openapi.yaml`. Se añadirá al definir las rutas y los esquemas de la API.
+Consulta [OpenAPI](openapi.yaml) para ver rutas de autenticación, gestión técnica y Telegram. El panel usa la sesión `JSESSIONID` y un token CSRF para las escrituras. n8n usa el encabezado `X-Automation-Key` en su ruta dedicada.

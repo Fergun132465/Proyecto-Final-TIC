@@ -4,76 +4,71 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  compose-config:
-    name: Validar Docker Compose
-    runs-on: ubuntu-latest
-    steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-      - name: Validar sintaxis y configuración
-        run: docker compose --env-file .env.example -f infra/docker/docker-compose.yml config --quiet
-
   frontend:
-    name: Compilar frontend
+    name: Compilar panel web
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-      - name: Configurar Node.js
-        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Instalar dependencias
-        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
-        working-directory: frontend
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
         run: npm ci
-      - name: Compilar
-        if: ${{ hashFiles('frontend/package.json') != '' && hashFiles('frontend/package-lock.json') != '' }}
-        working-directory: frontend
+      - working-directory: frontend
         run: npm run build
-      - name: Indicar que el frontend aún no está inicializado
-        if: ${{ hashFiles('frontend/package.json') == '' || hashFiles('frontend/package-lock.json') == '' }}
-        run: echo "Se omitió el frontend porque aún no se ha creado package.json y package-lock.json."
 
   backend:
-    name: Verificar backend
+    name: Probar Java 21 y PostgreSQL
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ir_test
+          POSTGRES_USER: ir_test
+          POSTGRES_PASSWORD: ir_test_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ir_test -d ir_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      IR_INTEGRATION_TEST: 'true'
+      DB_URL: jdbc:postgresql://localhost:5432/ir_test
+      DB_USERNAME: ir_test
+      DB_PASSWORD: ir_test_local
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-      - name: Configurar Java
-        if: ${{ hashFiles('backend/pom.xml') != '' }}
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version-file: backend/.java-version
           cache: maven
-      - name: Verificar con Maven
-        if: ${{ hashFiles('backend/pom.xml') != '' }}
-        working-directory: backend
+      - working-directory: backend
         run: mvn --batch-mode verify
-      - name: Indicar que el backend aún no está inicializado
-        if: ${{ hashFiles('backend/pom.xml') == '' }}
-        run: echo "Se omitió el backend porque aún no se ha creado pom.xml."
 
-  container-images:
-    name: Construir imágenes disponibles
+  containers:
+    name: Validar Compose, n8n y las imágenes
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-      - name: Construir imagen del frontend
-        if: ${{ hashFiles('frontend/Dockerfile') != '' }}
-        run: docker build -f frontend/Dockerfile -t informaticrepair-frontend:ci frontend
-      - name: Construir imagen del backend
-        if: ${{ hashFiles('backend/Dockerfile') != '' }}
-        run: docker build -f backend/Dockerfile -t informaticrepair-backend:ci backend
-      - name: Indicar que aún no hay Dockerfiles de aplicaciones
-        if: ${{ hashFiles('frontend/Dockerfile', 'backend/Dockerfile') == '' }}
-        run: echo "La construcción de imágenes se activará al añadir los Dockerfiles de las aplicaciones."
+      - uses: actions/checkout@v4
+      - name: Validar Compose
+        run: docker compose --env-file .env.example -f infra/docker/docker-compose.yml --profile apps --profile automation config --quiet
+      - name: Importar el flujo en una instancia temporal
+        run: >-
+          docker run --rm
+          -v "$PWD/automation/n8n/workflows:/workflows:ro"
+          docker.n8n.io/n8nio/n8n:3.5.6
+          import:workflow --input=/workflows/informaticrepair-telegram.json
+      - run: docker build -t informaticrepair-backend:ci backend
+      - run: docker build -t informaticrepair-frontend:ci frontend

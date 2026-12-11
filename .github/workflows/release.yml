@@ -1,0 +1,68 @@
+name: Publicar y desplegar
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Desplegar también en el runner de InformaticRepair
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_base: ${{ steps.image.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: image
+        run: echo "base=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Publicar imágenes por commit
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_BASE: ${{ steps.image.outputs.base }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for app in backend frontend; do
+            image="$IMAGE_BASE/$app:$GITHUB_SHA"
+            docker build --tag "$image" "$app"
+            docker push "$image"
+          done
+
+  deploy:
+    if: inputs.deploy
+    needs: publish
+    runs-on: [self-hosted, linux, informaticrepair]
+    environment: production
+    concurrency: informaticrepair-production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desplegar en Docker Compose
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_BASE: ${{ needs.publish.outputs.image_base }}
+          DEPLOY_ENV_FILE: ${{ vars.INFORMATICREPAIR_ENV_FILE }}
+        run: |
+          test -n "$DEPLOY_ENV_FILE" && test -r "$DEPLOY_ENV_FILE"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null 2>&1; rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          export BACKEND_IMAGE="$IMAGE_BASE/backend:$GITHUB_SHA"
+          export FRONTEND_IMAGE="$IMAGE_BASE/frontend:$GITHUB_SHA"
+          docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml --profile apps --profile automation pull
+          docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml --profile apps --profile automation up -d --no-build --wait
+          port="$(docker compose --env-file "$DEPLOY_ENV_FILE" -f infra/docker/docker-compose.yml port backend 8080 | awk -F: '{print $NF}')"
+          curl --fail --silent --show-error --retry 15 --retry-connrefused "http://127.0.0.1:$port/actuator/health"

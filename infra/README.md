@@ -1,5 +1,3 @@
-# Infraestructura local
+# Infraestructura
 
-Docker Compose define PostgreSQL para persistencia y n8n como servicio opcional bajo el perfil `automation`. La base PostgreSQL se crea en el primer inicio del volumen; cambios posteriores de esquema corresponderán a Flyway desde el backend.
-
-Las credenciales del archivo `.env.example` son solo valores locales de ejemplo. Cámbialas antes de cualquier uso compartido.
+`docker/docker-compose.yml` ejecuta PostgreSQL, backend, frontend y n8n. Los puertos del host se enlazan por defecto a la interfaz local. El [inicio rápido](../README.md) describe cómo arrancar y verificar los servicios. La [guía de n8n](../automation/n8n/README.md) explica la publicación del webhook.

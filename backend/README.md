@@ -1,5 +1,9 @@
 # Backend
 
-Destino de la API con Java 25 LTS y Maven. Flyway administrará las migraciones de PostgreSQL en `src/main/resources/db/migration/` cuando se inicialice la aplicación.
+API de InformaticRepair con Java 21, Spring Boot, Maven y PostgreSQL. Flyway aplica migraciones al arrancar. Ejecuta `mvn spring-boot:run` desde esta carpeta. La configuración local se lee de `../.env`. `DB_URL`, `DB_USERNAME` y `DB_PASSWORD` permiten configurar otra base.
 
-No contiene código de aplicación, `pom.xml` ni migraciones todavía; se crearán al iniciar el backend.
+El panel usa sesiones HTTP y requiere el token CSRF para acceder, cerrar sesión o modificar una incidencia. El endpoint de automatización acepta una clave independiente y limita el seguimiento al chat que registró la solicitud. El [contrato OpenAPI](../docs/api/openapi.yaml) describe cada ruta.
+
+Al registrar una incidencia, el backend programa el análisis si Gemini está configurado. El panel muestra la categoría, la prioridad sugerida, las posibles causas, las verificaciones y el tiempo medido. Si el proveedor falla, el registro sigue disponible para atención manual. Los resultados de IA requieren revisión técnica.
+
+El cambio de estado, el historial y la notificación pendiente se guardan en una sola transacción. El despachador entrega notificaciones mediante el token de Telegram y reintenta errores temporales. Para investigar avisos sin entregar, consulta en PostgreSQL las columnas `attempts`, `next_attempt_at`, `sent_at` y `failed_at` de `telegram_notifications`. Telegram puede recibir un duplicado si acepta el mensaje y se pierde la confirmación antes de marcarlo enviado.
