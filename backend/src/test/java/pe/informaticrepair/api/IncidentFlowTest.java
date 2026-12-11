@@ -1,8 +1,6 @@
 package pe.informaticrepair.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
 
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -10,19 +8,19 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import pe.informaticrepair.api.automation.GeminiClient;
-import pe.informaticrepair.api.incident.domain.IncidentPriority;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,105 +30,230 @@ import tools.jackson.databind.json.JsonMapper;
         "app.initial-user.name=Usuario de prueba",
         "app.initial-user.password=local-test-password",
         "app.automation.key=test-automation-secret",
-        "app.gemini.key=test-gemini-key",
         "app.telegram.token=",
         "APP_COOKIE_SECURE=false"
 })
 class IncidentFlowTest {
+    private static final String INCIDENTS = "/api/v1/incidents";
+    private static final String AUTOMATION = "/api/v1/automation";
+    private static final Map<String, String> MACHINE = Map.of("X-Automation-Key", "test-automation-secret");
+
     @Value("${local.server.port}")
     int port;
     @Autowired
     JsonMapper json;
     @Autowired
     JdbcClient jdbc;
-    @MockitoBean
-    GeminiClient gemini;
 
     private final HttpClient http = HttpClient.newBuilder()
             .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
 
     @Test
     void registersOnceAndKeepsTrackingAndTechnicalNotesPrivate() throws Exception {
-        when(gemini.configured()).thenReturn(true);
-        when(gemini.diagnose(any(), any())).thenReturn(new GeminiClient.Diagnosis(
-                "ENERGIA", IncidentPriority.ALTA, List.of("Adaptador defectuoso"), List.of("Revisar alimentación")));
-
-        long update = ThreadLocalRandom.current().nextLong(1_000_000, Long.MAX_VALUE - 2);
+        long update = randomId();
         long chat = update;
-        String telegram = "/api/v1/automation/telegram";
-        String incidents = "/api/v1/incidents";
-        String registration = "/registrar\nCliente Prueba\n999000999\nLAPTOP\nLenovo / ThinkPad\nNo carga";
-        var payload = Map.of("updateId", update, "chatId", chat, "text", registration);
-        var machine = Map.of("X-Automation-Key", "test-automation-secret");
+        var payload = registration(update, chat);
 
-        assertThat(send("GET", incidents, null, Map.of()).statusCode()).isEqualTo(401);
-        assertThat(send("POST", telegram, payload, Map.of()).statusCode()).isEqualTo(401);
-        var reply = readOk(send("POST", telegram, payload, machine));
-        assertThat(reply.path("chatId").asLong()).isEqualTo(chat);
-        String message = reply.path("text").asString();
-        String code = message.substring(message.indexOf("IR-"), message.indexOf("IR-") + 31);
-        assertThat(readOk(send("POST", telegram, payload, machine)).path("text").asString()).isEqualTo(message);
-        assertThat(send("GET", incidents + "/" + code, null, Map.of()).statusCode()).isEqualTo(401);
+        assertThat(send("GET", INCIDENTS, null, Map.of()).statusCode()).isEqualTo(401);
+        assertThat(send("POST", AUTOMATION + "/incidents", payload, Map.of()).statusCode()).isEqualTo(401);
+        assertThat(send("POST", AUTOMATION + "/incidents", payload, Map.of("X-Automation-Key", "otra"))
+                .statusCode()).isEqualTo(401);
 
-        String command = "/estado " + code;
-        var ownStatus = readOk(send("POST", telegram,
-                Map.of("updateId", update + 1, "chatId", chat, "text", command), machine));
-        assertThat(ownStatus.path("text").asString()).contains("Recibida");
-        var otherStatus = readOk(send("POST", telegram,
-                Map.of("updateId", update + 2, "chatId", chat + 1, "text", command), machine));
-        assertThat(otherStatus.path("text").asString()).contains("No encontré").doesNotContain(code);
+        var registered = readOk(send("POST", AUTOMATION + "/incidents", payload, MACHINE));
+        String code = registered.path("trackingCode").asString();
+        assertThat(code).matches("IR-[A-F0-9]{28}");
+        assertThat(registered.path("estado").asString()).isEqualTo("Recibida");
+        assertThat(readOk(send("POST", AUTOMATION + "/incidents", payload, MACHINE)).path("trackingCode")
+                .asString()).as("el mismo updateId no duplica la solicitud").isEqualTo(code);
+        assertThat(send("GET", INCIDENTS + "/" + code, null, Map.of()).statusCode()).isEqualTo(401);
 
-        var loginCsrf = csrf();
-        assertThat(send("POST", "/api/v1/auth/login",
-                Map.of("email", "integration@informaticrepair.test", "password", "local-test-password"),
-                loginCsrf).statusCode()).isEqualTo(200);
-        var page = readOk(send("GET", incidents + "?q=" + code + "&status=RECIBIDA", null, Map.of()));
+        var own = readOk(send("GET", AUTOMATION + "/customers/" + chat + "/incidents", null, MACHINE));
+        assertThat(own.size()).isEqualTo(1);
+        assertThat(own.path(0).path("trackingCode").asString()).isEqualTo(code);
+        assertThat(own.path(0).path("estado").asString()).isEqualTo("Recibida");
+        assertThat(own.path(0).path("resuelta").asBoolean()).isFalse();
+        assertThat(own.path(0).path("equipo").asString()).contains("laptop", "Lenovo");
+        assertThat(readOk(send("GET", AUTOMATION + "/customers/" + (chat + 1) + "/incidents", null, MACHINE)).size())
+                .as("otro chat no ve la solicitud").isZero();
+
+        login();
+        var page = readOk(send("GET", INCIDENTS + "?q=" + code + "&status=RECIBIDA", null, Map.of()));
         assertThat(page.path("items").size()).isEqualTo(1);
         assertThat(page.path("hasNext").asBoolean()).isFalse();
+        assertThat(readOk(send("GET", INCIDENTS + "?q=" + code, null, Map.of())).path("items").size()).isEqualTo(1);
+        assertThat(readOk(send("GET", INCIDENTS, null, Map.of())).path("items").size()).isPositive();
 
-        String detailPath = incidents + "/" + code;
+        claimUntil(code);
+        var bad = send("POST", AUTOMATION + "/incidents/" + code + "/diagnosis",
+                diagnosis("MAGIA"), MACHINE);
+        assertThat(bad.statusCode()).isEqualTo(400);
+        assertThat(bad.body()).contains("category");
+        assertThat(send("POST", AUTOMATION + "/incidents/" + code + "/diagnosis", diagnosis("ENERGIA"), MACHINE)
+                .statusCode()).isEqualTo(204);
+        assertThat(send("POST", AUTOMATION + "/incidents/" + code + "/diagnosis", diagnosis("ENERGIA"), MACHINE)
+                .statusCode()).as("un diagnóstico cerrado no se reescribe").isEqualTo(409);
+
+        String detailPath = INCIDENTS + "/" + code;
         var updateBody = Map.of("status", "EN_DIAGNOSTICO", "observation", "Observación interna");
         assertThat(send("PATCH", detailPath, updateBody, Map.of()).statusCode()).isEqualTo(403);
         assertThat(send("PATCH", detailPath, updateBody, csrf()).statusCode()).isEqualTo(204);
         assertThat(send("PATCH", detailPath, Map.of("observation", "Prueba complementaria"), csrf())
                 .statusCode()).isEqualTo(204);
+        assertThat(send("PATCH", detailPath, Map.of("status", "LISTA_PARA_ENTREGA"), csrf())
+                .statusCode()).isEqualTo(204);
 
-        var detail = waitForDiagnosis(detailPath);
-        assertThat(detail.path("incident").path("status").asString()).isEqualTo("EN_DIAGNOSTICO");
+        var detail = readOk(send("GET", detailPath, null, Map.of()));
+        assertThat(detail.path("incident").path("status").asString()).isEqualTo("LISTA_PARA_ENTREGA");
         assertThat(detail.path("incident").path("category").asString()).isEqualTo("ENERGIA");
+        assertThat(detail.path("incident").path("aiState").asString()).isEqualTo("COMPLETADA");
         assertThat(detail.path("incident").path("aiProcessingMs").isIntegralNumber()).isTrue();
-        assertThat(detail.path("history").size()).isEqualTo(3);
-        assertThat(detail.path("history").path(1).path("observation").asString()).isEqualTo("Observación interna");
-        assertThat(detail.path("history").path(1).path("actor").asString()).isEqualTo("integration@informaticrepair.test");
-        assertThat(readOk(send("GET", incidents + "/indicators", null, Map.of())).path("total").asLong())
+        assertThat(detail.path("history").size()).isEqualTo(4);
+        assertThat(detail.path("history").path(2).path("observation").asString()).isEqualTo("Observación interna");
+        assertThat(detail.path("history").path(2).path("actor").asString()).isEqualTo("integration@informaticrepair.test");
+        assertThat(readOk(send("GET", INCIDENTS + "/indicators", null, Map.of())).path("total").asLong())
                 .isPositive();
-        assertThat(jdbc.sql("SELECT message FROM telegram_notifications WHERE chat_id = ?")
-                .param(chat).query(String.class).list()).singleElement().asString()
-                .contains(code, "En diagnóstico").doesNotContain("Observación interna");
+
+        var resolved = readOk(send("GET", AUTOMATION + "/customers/" + chat + "/incidents", null, MACHINE));
+        assertThat(resolved.path(0).path("resuelta").asBoolean()).isTrue();
+        List<String> notices = jdbc.sql("SELECT message FROM telegram_notifications WHERE chat_id = ? ORDER BY id")
+                .param(chat).query(String.class).list();
+        assertThat(notices).hasSize(2);
+        assertThat(notices.get(0)).contains(code, "En diagnóstico").doesNotContain("Observación interna");
+        assertThat(notices.get(1)).contains(code, "listo para entrega");
     }
 
     @Test
-    void rejectsInvalidAutomationInputAndProvidesTheMenu() throws Exception {
-        String path = "/api/v1/automation/telegram";
-        var machine = Map.of("X-Automation-Key", "test-automation-secret");
-        assertThat(send("POST", path, Map.of("updateId", 0, "chatId", -1, "text", "/menu"), machine)
-                .statusCode()).isEqualTo(400);
-        assertThat(readOk(send("POST", path, Map.of("updateId", 0, "chatId", 10, "text", "/start"), machine))
-                .path("text").asString()).contains("/registrar", "/estado", "/servicios");
-        assertThat(readOk(send("POST", path, Map.of("updateId", 1, "chatId", 10, "text", "/registrar"), machine))
-                .path("text").asString()).contains("Nombre completo", "Teléfono", "Descripción");
+    void rejectsInvalidAutomationInputWithAReadableError() throws Exception {
+        var invalid = send("POST", AUTOMATION + "/incidents",
+                Map.of("updateId", 0, "chatId", -1, "deviceType", "LAPTOP", "description", "No enciende"), MACHINE);
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        assertThat(invalid.body()).contains("chatId");
+
+        var unknownType = send("POST", AUTOMATION + "/incidents",
+                Map.of("updateId", 0, "chatId", 5, "deviceType", "TOSTADORA", "description", "No enciende"), MACHINE);
+        assertThat(unknownType.statusCode()).isEqualTo(400);
+
+        var noContact = send("POST", AUTOMATION + "/incidents",
+                Map.of("updateId", randomId(), "chatId", randomId(), "deviceType", "LAPTOP",
+                        "description", "No enciende"), MACHINE);
+        assertThat(noContact.statusCode()).isEqualTo(400);
+        assertThat(noContact.body()).contains("nombre y teléfono");
+
+        var facts = readOk(send("GET", AUTOMATION + "/facts", null, MACHINE));
+        assertThat(facts.path("businessName").asString()).isEqualTo("InformaticRepair");
+        assertThat(facts.path("facts").asString()).contains("reparación");
     }
 
-    private JsonNode waitForDiagnosis(String path) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(10);
-        do {
-            var detail = readOk(send("GET", path, null, Map.of()));
-            if ("COMPLETADA".equals(detail.path("incident").path("aiState").asString())) {
-                return detail;
+    @Test
+    void managesOrganizationSettingsAndTheBotReadsThem() throws Exception {
+        String base = "/api/v1/organization-settings";
+        assertThat(send("GET", base, null, Map.of()).statusCode()).isEqualTo(401);
+        login();
+
+        var created = send("POST", base,
+                Map.of("title", "Horarios", "content", "Lunes a viernes de 9:00 a 18:00", "sortOrder", 1), csrf());
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        long id = json.readTree(created.body()).path("id").asLong();
+        assertThat(send("POST", base, Map.of("title", "horarios", "content", "otro"), csrf()).statusCode())
+                .isEqualTo(409);
+        assertThat(send("POST", base, Map.of("title", " ", "content", "otro"), csrf()).statusCode())
+                .isEqualTo(400);
+        assertThat(readOk(send("GET", base, null, Map.of())).size()).isPositive();
+
+        assertThat(readOk(send("GET", AUTOMATION + "/facts", null, MACHINE)).path("facts").asString())
+                .contains("Horarios: Lunes a viernes de 9:00 a 18:00");
+
+        var hidden = Map.of("title", "Horarios", "content", "Lunes a viernes de 9:00 a 18:00", "active", false);
+        assertThat(readOk(send("PUT", base + "/" + id, hidden, csrf())).path("active").asBoolean()).isFalse();
+        assertThat(readOk(send("GET", AUTOMATION + "/facts", null, MACHINE)).path("facts").asString())
+                .doesNotContain("Horarios: Lunes");
+
+        assertThat(send("DELETE", base + "/" + id, null, csrf()).statusCode()).isEqualTo(204);
+        assertThat(send("GET", base + "/" + id, null, Map.of()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void pushesIncidentChangesToTheLivePanel() throws Exception {
+        String stream = INCIDENTS + "/stream";
+        assertThat(send("GET", stream, null, Map.of()).statusCode()).isEqualTo(401);
+        login();
+
+        var lines = new LinkedBlockingQueue<String>();
+        var open = http.sendAsync(HttpRequest.newBuilder(URI.create("http://localhost:" + port + stream))
+                        .header("Accept", "text/event-stream").GET().build(),
+                HttpResponse.BodyHandlers.ofLines());
+        var body = new AtomicReference<Stream<String>>();
+        var reader = open.thenAcceptAsync(response -> {
+            body.set(response.body());
+            assertThat(response.statusCode()).isEqualTo(200);
+            response.body().forEach(lines::add);
+        });
+        assertThat(lines.poll(5, TimeUnit.SECONDS)).isEqualTo("event:connected");
+
+        long update = randomId();
+        String code = readOk(send("POST", AUTOMATION + "/incidents", registration(update, update), MACHINE))
+                .path("trackingCode").asString();
+
+        String data = null;
+        for (int i = 0; i < 6 && data == null; i++) {
+            String line = lines.poll(5, TimeUnit.SECONDS);
+            if (line != null && line.startsWith("data:") && line.contains(code)) {
+                data = line;
             }
-            Thread.sleep(100);
-        } while (Instant.now().isBefore(deadline));
-        throw new AssertionError("El worker no completó el diagnóstico");
+        }
+        assertThat(data).as("evento SSE de la incidencia nueva").contains("\"CREATED\"").contains(code);
+
+        claimUntil(code);
+        assertThat(send("POST", AUTOMATION + "/incidents/" + code + "/diagnosis/failure", null, MACHINE)
+                .statusCode()).isEqualTo(204);
+        String diagnosed = null;
+        for (int i = 0; i < 6 && diagnosed == null; i++) {
+            String line = lines.poll(5, TimeUnit.SECONDS);
+            if (line != null && line.startsWith("data:") && line.contains(code) && line.contains("DIAGNOSED")) {
+                diagnosed = line;
+            }
+        }
+        assertThat(diagnosed).as("evento SSE al cerrar el diagnóstico").isNotNull();
+        body.get().close();
+        reader.cancel(true);
+    }
+
+    /** Reclama diagnósticos pendientes hasta llegar al de {@code code}; cierra los ajenos para no dejar basura. */
+    private void claimUntil(String code) throws Exception {
+        for (int i = 0; i < 20; i++) {
+            var claim = send("POST", AUTOMATION + "/diagnoses/claim", null, MACHINE);
+            assertThat(claim.statusCode()).as("debe haber un diagnóstico pendiente").isEqualTo(200);
+            JsonNode job = json.readTree(claim.body());
+            if (code.equals(job.path("trackingCode").asString())) {
+                assertThat(job.path("deviceType").asString()).isEqualTo("LAPTOP");
+                assertThat(job.path("description").asString()).isNotBlank();
+                return;
+            }
+            send("POST", AUTOMATION + "/incidents/" + job.path("trackingCode").asString() + "/diagnosis/failure",
+                    null, MACHINE);
+        }
+        throw new AssertionError("No se entregó el diagnóstico de " + code);
+    }
+
+    private static Map<String, Object> registration(long update, long chat) {
+        return Map.of("updateId", update, "chatId", chat, "customerFullName", "Cliente Prueba",
+                "phone", "999000999", "deviceType", "LAPTOP", "deviceBrand", "Lenovo",
+                "deviceModel", "ThinkPad", "description", "No carga");
+    }
+
+    private static Map<String, Object> diagnosis(String category) {
+        return Map.of("category", category, "priority", "ALTA", "causes", List.of("Adaptador defectuoso"),
+                "recommendations", List.of("Revisar alimentación"));
+    }
+
+    private static long randomId() {
+        return ThreadLocalRandom.current().nextLong(1_000_000, Long.MAX_VALUE - 2);
+    }
+
+    private void login() throws Exception {
+        assertThat(send("POST", "/api/v1/auth/login",
+                Map.of("email", "integration@informaticrepair.test", "password", "local-test-password"),
+                csrf()).statusCode()).isEqualTo(200);
     }
 
     private Map<String, String> csrf() throws Exception {
