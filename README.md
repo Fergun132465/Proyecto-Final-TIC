@@ -28,7 +28,7 @@ Si solo necesitas el panel, ejecuta el mismo comando con `--profile apps`. Para 
 
 ## Desarrollo local
 
-Inicia solo PostgreSQL con `docker compose --env-file .env -f infra/docker/docker-compose.yml up -d postgres`. Desde `backend`, ejecuta `mvn spring-boot:run` con Java 21. Desde `frontend`, ejecuta `npm ci` y `npm run dev`, y abre [localhost:5173](http://localhost:5173). El backend lee `../.env` desde su carpeta y Vite reenvía `/api` a `http://localhost:8080`. Si usas otro puerto, configura `SERVER_PORT` y `VITE_DEV_API_TARGET` en las terminales correspondientes.
+Inicia solo PostgreSQL con `docker compose --env-file .env -f infra/docker/docker-compose.yml up -d postgres`. Desde `backend`, ejecuta `mvn spring-boot:run` con Java 21. Desde `frontend`, ejecuta `npm ci` y `npm run dev`, y abre [localhost:5173](http://localhost:5173). El backend lee `../.env` desde su carpeta y Vite reenvía `/api` a `http://localhost:8080`. Si usas otro puerto, configura `SERVER_PORT` en el `.env` de la raíz y `VITE_DEV_API_TARGET` en `frontend/.env` (copia `frontend/.env.example`).
 
 ## Validación y despliegue
 
