@@ -87,7 +87,7 @@ jobs:
           docker run --rm
           -v "$PWD/automation/n8n/workflows:/workflows:ro"
           docker.n8n.io/n8nio/n8n:3.5.6
-          import:workflow --input=/workflows/informaticrepair-telegram.json
+          import:separate --input=/workflows
       - name: Probar build de imagen backend
         if: ${{ github.event_name != 'workflow_call' || inputs.validate_docker_build }}
         run: docker build -t informaticrepair-backend:ci backend

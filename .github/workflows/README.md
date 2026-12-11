@@ -35,6 +35,6 @@
      - `DB_PASSWORD=${{Postgres.PGPASSWORD}}`
      - `APP_COOKIE_SECURE=true`
      - `APP_INITIAL_USER_EMAIL`, `APP_INITIAL_USER_NAME`, `APP_INITIAL_USER_PASSWORD`
-     - `AUTOMATION_API_KEY`, `TELEGRAM_BOT_TOKEN`, `DEEPSEEK_API_KEY` (según integraciones activas)
+     - `AUTOMATION_API_KEY`, `TELEGRAM_BOT_TOKEN` (según integraciones activas)
    - **Frontend**:
      - `BACKEND_URL=http://backend.railway.internal:8080` (o la URL HTTPS pública del backend en Railway; Nginx hará el proxy `/api/` bajo el mismo origen para mantener las cookies `SameSite=Lax`).
